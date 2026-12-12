@@ -424,7 +424,7 @@ async function finish() {
   });
   let sections = [];
   for (let i = 0; i < 5; i++) {
-    try { const r = await fetch(api('finish'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: S.sid, key: S.key }) }); if (r.ok) { sections = (await r.json()).sections; break; } } catch {}
+    try { const r = await fetch(api('finish'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sid: S.sid, key: S.key }) }); if (r.ok) { const j = await r.json(); sections = j.markAll ? ['all'] : j.sections; break; } } catch {}
     await new Promise((r) => setTimeout(r, 3000));
   }
   S.finished = true; save();

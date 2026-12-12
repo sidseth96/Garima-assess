@@ -73,7 +73,9 @@ async function register() {
   for (const r of rows.filter((x) => x.status === 'submitted')) { markAll(r.sid, r.columns.filter((c) => r.scores[c.id].ai == null).map((c) => c.id)).then(() => { if (!location.hash) register(); }); break; }
 }
 async function markAll(sid, sections, force) {
-  for (const [i, section] of sections.entries()) { try { await call('mark', { body: { sid, section, force, final: force && i === sections.length - 1 } }); } catch {} }
+  // One request marks every part that needs it, side by side.
+  if (!sections.length) return;
+  try { await call('mark', { body: { sid, section: 'all', force, final: !!force } }); } catch {}
 }
 function resultText(r) {
   return `${r.name}${r.cls ? ' (Class ' + r.cls + ')' : ''}: ${num(r.total)}/100\n` + r.columns.map((c) => `  ${c.title}: ${num(r.scores[c.id].final)}/${c.marks}`).join('\n') + (r.comment ? `\n  ${r.comment.replace(/\n/g, '\n  ')}` : '');
@@ -99,9 +101,16 @@ async function paper(sid) {
   let D = await call('session', { params: { sid } });
   if (!rowsCache.length) { try { rowsCache = (await call('sessions')).rows; } catch {} }
   const first = () => esc(D.meta.name.split(' ')[0]);
-  const audio = (item) => (D.clips[item]?.audio ? `<audio controls preload="none" src="${url('audio', { sid, item, t: token })}"></audio>` : '');
-  let chain = Promise.resolve();
-  const saveBg = (body) => { chain = chain.then(() => call('review', { body: { sid, ...body } })).then((r) => { D.summary = r.summary; }).catch(() => toast('Could not save. Check your connection.')); return chain; };
+  const audio = (item) => (D.clips[item]?.audio ? `<audio controls preload="none" src="${url('audio', { sid, item, t: token, ...(D.clips[item].src ? { p: D.clips[item].src, m: D.clips[item].mime || '' } : {}) })}"></audio>` : '');
+  // Answers tapped in quick succession are saved together in one request.
+  let chain = Promise.resolve(); let pending = null;
+  const merge = (a, b) => { for (const [k, v] of Object.entries(b)) a[k] = v && typeof v === 'object' ? { ...(a[k] || {}), ...v } : v; return a; };
+  const saveBg = (body) => {
+    if (pending) { merge(pending, body); return chain; }
+    pending = merge({}, body);
+    chain = chain.then(() => { const b = pending; pending = null; return call('review', { body: { sid, ...b } }); }).then((r) => { D.summary = r.summary; }).catch(() => toast('Could not save. Check your connection.'));
+    return chain;
+  };
 
   const unmarked = D.sections.filter((s) => !s.mark).map((s) => s.id);
   if (unmarked.length && D.summary.status !== 'started') {
